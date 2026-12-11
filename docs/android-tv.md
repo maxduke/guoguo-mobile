@@ -6,7 +6,7 @@
 
 正式版本标签的 Release 构建同时提供 iOS IPA 与固定签名的 Android APK。从 v0.20.3 起，APK 名为 `Guoguo-版本+构建号-android-架构.apk`，每个包对应 `SHA256SUMS-android-架构` 与 `build-info-android-架构.json`，记录源码提交、Go 核心摘要、签名证书指纹及架构。v0.20.2 提供的是包含三架构的通用 APK；v0.20.0／v0.20.1 的发布分别因签名恢复脚本错误、重复 Go 缓存恢复阻塞而未公开，保留原标签。
 
-CI 分别提供 `Guoguo-Android-test-armeabi-v7a`、`Guoguo-Android-test-arm64-v8a` 和 `Guoguo-Android-test-x86_64` 附件，下载对应架构的一个即可。测试包采用与正式版相同的 AOT 编译和代码／资源缩减，应用显示为“果果 测试”，应用 ID 为 `com.maxduke.guoguo_mobile.dev`，可与正式版并存，数据分别保存。测试包使用临时调试证书签名，但不启用应用调试；不同 CI 构建之间不保证覆盖安装，已有旧测试版时可能需要先卸载“果果 测试”。正式包沿用项目固定签名。
+常规 PR、`main` 推送及默认参数的手动 `CI` 会完整编译并校验全部三种架构的测试包，但默认不上传 Actions 附件。需要下载开发测试包时，请手动触发 `CI` 并开启 `upload-artifacts`（可通过 `android-abi` 选择单个架构或 `all`），CI 会按需提供保留 1 天的 `Guoguo-Android-test-armeabi-v7a`、`Guoguo-Android-test-arm64-v8a` 或 `Guoguo-Android-test-x86_64` 附件，下载对应架构的一个即可。测试包采用与正式版相同的 AOT 编译和代码／资源缩减，应用显示为“果果 测试”，应用 ID 为 `com.maxduke.guoguo_mobile.dev`，可与正式版并存，数据分别保存。测试包使用临时调试证书签名，但不启用应用调试；不同 CI 构建之间不保证覆盖安装，已有旧测试版时可能需要先卸载“果果 测试”。正式包沿用项目固定签名。
 
 | 包名中的架构 | 适用系统 |
 | --- | --- |
