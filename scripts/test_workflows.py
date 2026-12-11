@@ -141,31 +141,34 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('secrets.ANDROID_KEYSTORE_BASE64', release)
         self.assertIn('vars.ANDROID_CERTIFICATE_SHA256', release)
 
+    @staticmethod
+    def _eval_inputs_expr(expr, inputs):
+        cleaned = expr.strip()
+        if cleaned.startswith('${{') and cleaned.endswith('}}'):
+            cleaned = cleaned[3:-2].strip()
+        python_expr = (
+            cleaned
+            .replace('&&', ' and ')
+            .replace('||', ' or ')
+            .replace('true', 'True')
+            .replace('false', 'False')
+        )
+        python_expr = re.sub(r'!([A-Za-z_])', r'not \1', python_expr)
+        python_expr = re.sub(r'\binputs\.([A-Za-z0-9_-]+)', lambda m: 'inputs.' + m.group(1).replace('-', '_'), python_expr)
+
+        class Inputs(dict):
+            def __getattr__(self, name):
+                return self.get(name.replace('_', '-'), self.get(name, ''))
+
+        env_inputs = Inputs({
+            'checks-only': inputs.get('checks-only', False),
+            'upload-artifacts': inputs.get('upload-artifacts', False),
+            'android-abi': inputs.get('android-abi', ''),
+        })
+        return bool(eval(python_expr, {'__builtins__': {}}, {'inputs': env_inputs}))
+
     def test_ci_artifact_trigger_and_outcome_matrix(self):
-        def eval_expr(expr, inputs):
-            cleaned = expr.strip()
-            if cleaned.startswith('${{') and cleaned.endswith('}}'):
-                cleaned = cleaned[3:-2].strip()
-            python_expr = (
-                cleaned
-                .replace('&&', ' and ')
-                .replace('||', ' or ')
-                .replace('true', 'True')
-                .replace('false', 'False')
-            )
-            python_expr = re.sub(r'!([A-Za-z_])', r'not \1', python_expr)
-            python_expr = re.sub(r'\binputs\.([A-Za-z0-9_-]+)', lambda m: 'inputs.' + m.group(1).replace('-', '_'), python_expr)
-
-            class Inputs(dict):
-                def __getattr__(self, name):
-                    return self.get(name.replace('_', '-'), self.get(name, ''))
-
-            env_inputs = Inputs({
-                'checks-only': inputs.get('checks-only', False),
-                'upload-artifacts': inputs.get('upload-artifacts', False),
-                'android-abi': inputs.get('android-abi', ''),
-            })
-            return bool(eval(python_expr, {'__builtins__': {}}, {'inputs': env_inputs}))
+        eval_expr = self._eval_inputs_expr
 
         ios = job(self.ci, 'ios')
         android = job(self.ci, 'android')
@@ -228,6 +231,62 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(eval_report(android_report_if, {'android-arm32': 'skipped', 'android-arm64': 'skipped', 'android-x64': 'skipped'}))
         self.assertFalse(eval_report(android_report_if, {'android-arm32': 'skipped', 'android-arm64': 'success', 'android-x64': 'skipped'}))
         self.assertTrue(eval_report(android_report_if, {'android-arm32': 'skipped', 'android-arm64': 'failure', 'android-x64': 'skipped'}))
+
+    def test_android_abi_input_validation_fails_fast_when_uploads_enabled(self):
+        checks = job(self.ci, 'checks')
+        ios = job(self.ci, 'ios')
+        android = job(self.ci, 'android')
+        self.assertIn('needs: checks', ios)
+        self.assertIn('needs: checks', android)
+
+        match = re.search(
+            r"^      - name: Validate artifact upload inputs\n"
+            r"        if: ([^\n]+)\n"
+            r"        shell: bash\n"
+            r"        env:\n"
+            r"          ANDROID_ABI: \$\{\{ inputs\.android-abi \}\}\n"
+            r"        run: \|\n((?:          [^\n]*\n)+)",
+            checks,
+            re.M,
+        )
+        self.assertIsNotNone(match)
+        self.assertLess(match.start(), checks.index('uses: actions/checkout@v4'))
+
+        if_expr, raw_script = match.groups()
+        script = textwrap.dedent(raw_script)
+        self.assertNotIn('${{', script)
+
+        for label, inputs, expected in (
+            ('pull_request_or_push', {}, False),
+            ('uploads_disabled_invalid_abi', {'upload-artifacts': False, 'android-abi': 'arm64'}, False),
+            ('checks_only_invalid_abi', {'checks-only': True, 'upload-artifacts': True, 'android-abi': 'arm64'}, False),
+            ('uploads_enabled', {'checks-only': False, 'upload-artifacts': True, 'android-abi': 'arm64'}, True),
+        ):
+            with self.subTest(condition=label):
+                self.assertEqual(self._eval_inputs_expr(if_expr, inputs), expected)
+
+        for abi in ('', 'all', 'armeabi-v7a', 'arm64-v8a', 'x86_64'):
+            with self.subTest(valid_abi=abi):
+                result = subprocess.run(
+                    ['bash', '-euo', 'pipefail', '-c', script],
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, 'ANDROID_ABI': abi},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+        for abi in ('arm64', 'armv7', 'x86', 'ALL', 'arm64-v8a,x86_64', ' arm64-v8a '):
+            with self.subTest(invalid_abi=abi):
+                result = subprocess.run(
+                    ['bash', '-euo', 'pipefail', '-c', script],
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, 'ANDROID_ABI': abi},
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('::error::', result.stdout)
+                self.assertIn(abi, result.stdout)
+                self.assertIn('all, arm64-v8a, armeabi-v7a, x86_64', result.stdout)
 
     def test_source_check_workflow_is_preserved(self):
         self.assertIn("cron: '23 2 * * *'", self.source_check)
