@@ -4,11 +4,33 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      upload-artifacts:
+        description: 'Upload development iOS IPA and Android test APK artifacts (1-day retention)'
+        type: boolean
+        default: false
+      android-abi:
+        description: 'Android ABI artifact(s) to upload when upload-artifacts is enabled (all ABIs are always built and verified)'
+        type: choice
+        default: all
+        options:
+          - all
+          - arm64-v8a
+          - armeabi-v7a
+          - x86_64
   workflow_call:
     inputs:
       checks-only:
         type: boolean
         default: false
+      upload-artifacts:
+        description: 'Upload development iOS IPA and Android test APK artifacts (1-day retention)'
+        type: boolean
+        default: false
+      android-abi:
+        description: 'Android ABI artifact(s) to upload when upload-artifacts is enabled (all ABIs are always built and verified)'
+        type: string
+        default: all
 permissions:
   contents: read
 concurrency:
@@ -20,6 +42,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Validate artifact upload inputs
+        if: inputs.upload-artifacts == true && !inputs.checks-only
+        shell: bash
+        env:
+          ANDROID_ABI: ${{ inputs.android-abi }}
+        run: |
+          case "$ANDROID_ABI" in
+            ''|all|armeabi-v7a|arm64-v8a|x86_64) ;;
+            *)
+              echo "::error::Invalid android-abi input '$ANDROID_ABI'. Supported values: all, arm64-v8a, armeabi-v7a, x86_64."
+              exit 1
+              ;;
+          esac
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
@@ -65,14 +100,14 @@ jobs:
       - uses: ./.github/actions/build-ios
       - uses: actions/upload-artifact@v4
         id: development-artifact
-        if: github.event_name != 'pull_request'
+        if: inputs.upload-artifacts == true
         continue-on-error: true
         with:
           name: Guoguo-iOS-unsigned
           path: build/release/*
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
       - name: Report unavailable development download
         if: steps.development-artifact.outcome == 'failure'
         shell: bash
@@ -108,6 +143,7 @@ jobs:
       - uses: ./.github/actions/build-android
       - uses: actions/upload-artifact@v4
         id: android-arm32
+        if: inputs.upload-artifacts == true && (inputs.android-abi == '' || inputs.android-abi == 'all' || inputs.android-abi == 'armeabi-v7a')
         continue-on-error: true
         with:
           name: Guoguo-Android-test-armeabi-v7a
@@ -117,9 +153,10 @@ jobs:
             build/android-package/SHA256SUMS-android-armeabi-v7a
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         id: android-arm64
+        if: inputs.upload-artifacts == true && (inputs.android-abi == '' || inputs.android-abi == 'all' || inputs.android-abi == 'arm64-v8a')
         continue-on-error: true
         with:
           name: Guoguo-Android-test-arm64-v8a
@@ -129,9 +166,10 @@ jobs:
             build/android-package/SHA256SUMS-android-arm64-v8a
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         id: android-x64
+        if: inputs.upload-artifacts == true && (inputs.android-abi == '' || inputs.android-abi == 'all' || inputs.android-abi == 'x86_64')
         continue-on-error: true
         with:
           name: Guoguo-Android-test-x86_64
@@ -141,7 +179,10 @@ jobs:
             build/android-package/SHA256SUMS-android-x86_64
           if-no-files-found: error
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
       - name: Report unavailable development APK
         if: steps.android-arm32.outcome == 'failure' || steps.android-arm64.outcome == 'failure' || steps.android-x64.outcome == 'failure'
-        run: echo 'Android package verification passed, but one or more optional per-ABI test APK downloads could not be stored.' >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        run: |
+          echo '::warning::The Android build and package verification passed, but one or more optional per-ABI test APK downloads could not be stored. See the upload step for the cause.'
+          echo 'Android package verification passed, but one or more optional per-ABI test APK downloads could not be stored.' >> "$GITHUB_STEP_SUMMARY"

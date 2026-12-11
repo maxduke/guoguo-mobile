@@ -36,7 +36,7 @@ Android TV 界面布局示例（2026-10-26，合成内容，主机渲染；[遥�
 2. 可使用同页 `SHA256SUMS` 核对文件完整性，`build-info.json` 可查询源码提交与构建记录。
 3. 使用自己的签名工具和 Apple 账户重新签名后侧载到 iPhone / iPad。
 
-未发布的开发构建会尝试在通过的 main 或手动 `CI` 运行中提供 `Guoguo-iOS-unsigned` artifact，保留 7 天。存储额度不足或上传失败时，该下载副本不可用，运行摘要会提示；源码检查、iOS 构建和包身份校验仍必须通过。PR 执行相同检查和构建，但不上传 IPA。正式版本直接上传 GitHub Release，不占用 Actions 中转产物存储。
+常规 PR、推送到 `main` 以及默认参数的手动 `CI` 运行会执行源码检查、iOS 构建与包身份校验，但默认不上传 `Guoguo-iOS-unsigned` artifact。需要下载未发布的开发测试 IPA 时，可在 GitHub Actions 手动触发 `CI`（`workflow_dispatch`）并开启 `upload-artifacts` 选项，成功后提供 1 天保留期的 `Guoguo-iOS-unsigned` 附件。存储额度不足或上传失败时，该下载副本不可用，运行摘要与警告会提示，已通过的构建与校验不受影响。正式版本直接上传 GitHub Release，不占用 Actions 中转产物存储。
 
 IPA 未签名，不能直接点击安装。签名工具、账号与证书均由使用者管理，不存入仓库。自签后需实测本地网络发现、画中画及后台下载。
 
